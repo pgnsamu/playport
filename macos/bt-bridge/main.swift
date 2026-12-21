@@ -217,8 +217,7 @@ final class Bridge: NSObject, IOBluetoothRFCOMMChannelDelegate {
             fail("could not open the RFCOMM channel (status 0x\(String(openStatus, radix: 16)))")
         }
         channel = opened
-        FileHandle.standardError.write("bt-bridge: RFCOMM channel \(channelID) opening to \(address)\n".data(using: .utf8)!)
-        pumpStdin()
+        FileHandle.standardError.write(Data("bt-bridge: RFCOMM channel \(channelID) opening to \(address)\n".utf8))
         RunLoop.main.run()
     }
 
@@ -242,6 +241,7 @@ final class Bridge: NSObject, IOBluetoothRFCOMMChannelDelegate {
     func rfcommChannelOpenComplete(_ sender: IOBluetoothRFCOMMChannel!, status error: IOReturn) {
         if error == kIOReturnSuccess {
             FileHandle.standardError.write("bt-bridge: RFCOMM channel open\n".data(using: .utf8)!)
+            pumpStdin()
         } else {
             fail("RFCOMM open failed (status 0x\(String(error, radix: 16)))")
         }
