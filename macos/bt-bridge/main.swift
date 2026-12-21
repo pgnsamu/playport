@@ -74,7 +74,101 @@ func listPaired() {
     for device in devices {
         let address = (device.addressString ?? "").uppercased().replacingOccurrences(of: "-", with: ":")
         let name = device.name ?? ""
-        print("\(address) \(name)")
+        print("\(address) \(name) [paired=\(device.isPaired()), connected=\(device.isConnected())]")
+    }
+}
+
+final class SDPQuery: NSObject {
+
+    private var connectionResult: IOReturn?
+    private var sdpResult: IOReturn?
+
+    func run(
+        device: IOBluetoothDevice,
+        timeout: TimeInterval = 30.0
+    ) -> IOReturn? {
+
+        connectionResult = nil
+        sdpResult = nil
+
+        log("Paired: \(device.isPaired())")
+        log("Connected: \(device.isConnected())")
+
+        // Establish Bluetooth connection.
+        if !device.isConnected() {
+
+            log("Opening Bluetooth connection...")
+
+            let status = device.openConnection(self)
+
+            log("openConnection returned: 0x\(String(status, radix: 16))")
+
+            guard status == kIOReturnSuccess else {
+                return status
+            }
+
+            let deadline = Date().addingTimeInterval(timeout)
+
+            while connectionResult == nil && Date() < deadline {
+                RunLoop.current.run(
+                    until: Date().addingTimeInterval(0.1)
+                )
+            }
+
+            guard let result = connectionResult else {
+                log("Bluetooth connection timed out")
+                return nil
+            }
+
+            guard result == kIOReturnSuccess else {
+                return result
+            }
+        }
+
+        log("Bluetooth connected: \(device.isConnected())")
+
+        // Query only the iAP2 service.
+        let uuid = IOBluetoothSDPUUID(
+            data: Data(hexUUID: iap2UUIDString)
+        )
+
+        log("Starting targeted iAP2 SDP query...")
+
+        let status = device.performSDPQuery(self)
+
+        log("performSDPQuery returned: 0x\(String(status, radix: 16))")
+
+        guard status == kIOReturnSuccess else {
+            return status
+        }
+
+        let deadline = Date().addingTimeInterval(timeout)
+
+        while sdpResult == nil && Date() < deadline {
+            RunLoop.current.run(
+                until: Date().addingTimeInterval(0.1)
+            )
+        }
+
+        return sdpResult
+    }
+
+    @objc(connectionComplete:status:)
+        func connectionComplete(_ device: IOBluetoothDevice!, status: IOReturn) {
+            log("Connection callback: 0x\(String(status, radix: 16))")
+            connectionResult = status
+        }
+
+    @objc(sdpQueryComplete:status:)
+    func sdpQueryComplete(_ device: IOBluetoothDevice!, status: IOReturn) {
+        log("SDP callback: 0x\(String(status, radix: 16))")
+        sdpResult = status
+    }
+
+    private func log(_ message: String) {
+        FileHandle.standardError.write(
+            Data("bt-bridge: \(message)\n".utf8)
+        )
     }
 }
 
@@ -82,18 +176,36 @@ final class Bridge: NSObject, IOBluetoothRFCOMMChannelDelegate {
     private var channel: IOBluetoothRFCOMMChannel?
 
     func start(address: String) {
-        guard let devices = IOBluetoothDevice.pairedDevices() as? [IOBluetoothDevice] else {
-            fail("paired device list unavailable")
+        guard let device = IOBluetoothDevice(addressString: address) else {
+            fail("Unable to create Bluetooth device for \(address)")
         }
-        let target = normalize(address)
-        guard let device = devices.first(where: { normalize($0.addressString ?? "") == target }) else {
-            fail("device \(address) is not paired; pair it in System Settings > Bluetooth first")
-        }
+
+        FileHandle.standardError.write(Data("bt-bridge: paired=\(device.isPaired()), connected=\(device.isConnected())\n".utf8))
         let uuid = IOBluetoothSDPUUID(data: Data(hexUUID: iap2UUIDString))
-        let queried = withTimeout(12.0, "SDP query") { device.getServiceRecord(for: uuid) }
-        guard let record = queried else {
-            fail("the device does not expose the iAP2 service; is it paired and in range?")
+        // Refresh remote Bluetooth service records.
+        FileHandle.standardError.write(Data("bt-bridge: starting fresh SDP query\n".utf8))
+        let query = SDPQuery()
+        guard let status = query.run(device: device) else {
+            fail("SDP query timed out")
         }
+        guard status == kIOReturnSuccess else {
+            fail("SDP query failed with status 0x\(String(status, radix: 16))")
+        }
+        FileHandle.standardError.write(Data("bt-bridge: SDP query completed successfully\n".utf8))
+        // Log discovered services.
+        if let services = device.services as? [IOBluetoothSDPServiceRecord] {
+            for service in services {
+                let name = service.getServiceName() ?? "Unknown"
+                FileHandle.standardError.write(
+                    Data("bt-bridge: discovered service: \(name)\n".utf8)
+                )
+            }
+        }
+        // Find iAP2 in the refreshed service records.
+        guard let record = device.getServiceRecord(for: uuid) else {
+            fail("iAP2 service not found after fresh SDP query")
+        }
+
         var channelID: BluetoothRFCOMMChannelID = 0
         let channelStatus = record.getRFCOMMChannelID(&channelID)
         guard channelStatus == kIOReturnSuccess else {
@@ -246,7 +358,7 @@ final class Pairer: NSObject, IOBluetoothDevicePairDelegate, IOBluetoothDeviceIn
     private func pairedDevice(matching address: String) -> IOBluetoothDevice? {
         guard let devices = IOBluetoothDevice.pairedDevices() as? [IOBluetoothDevice] else { return nil }
         let normalized = normalize(address)
-        return devices.first { normalize($0.addressString ?? "") == normalized }
+        return devices.first { normalize($0.addressString ?? "") == normalized && $0.isPaired() }
     }
 
     private func beginPairing(with device: IOBluetoothDevice) {
