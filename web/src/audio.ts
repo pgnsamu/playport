@@ -8,10 +8,11 @@ interface StreamState {
   decoder: AudioDecoder | null;
   nextPlayTime: number;
   gain: GainNode;
+  sources: Set<AudioBufferSourceNode>;
 }
 
-const MIN_LATENCY_SECONDS = 0.12;
-const MAX_LATENCY_SECONDS = 0.35;
+const MIN_LATENCY_SECONDS = 0.25;
+const MAX_LATENCY_SECONDS = 1.0;
 
 /** Decodes and plays CarPlay audio streams (AAC-LC, Opus, LPCM) via Web Audio. */
 export class AudioEngine {
@@ -66,6 +67,7 @@ export class AudioEngine {
       decoder: null,
       nextPlayTime: 0,
       gain: streamGain,
+      sources: new Set(),
     };
     if (message.codec === AudioCodec.AacLc || message.codec === AudioCodec.Opus) {
       if (typeof AudioDecoder === 'undefined') {
@@ -142,6 +144,7 @@ export class AudioEngine {
   private closeStream(streamType: number): void {
     const state = this.streams.get(streamType);
     if (!state) return;
+    this.flushStream(state);
     this.streams.delete(streamType);
     runCatchingDisconnect(state.gain);
     if (state.decoder) {
@@ -185,14 +188,40 @@ export class AudioEngine {
 
   private schedule(state: StreamState, buffer: AudioBuffer): void {
     const now = this.context.currentTime;
-    if (state.nextPlayTime < now + MIN_LATENCY_SECONDS || state.nextPlayTime > now + MAX_LATENCY_SECONDS) {
-      state.nextPlayTime = now + MIN_LATENCY_SECONDS;
+
+    if (state.nextPlayTime > now + MAX_LATENCY_SECONDS) {
+        this.flushStream(state);
     }
+
+    if (state.nextPlayTime === 0 || state.nextPlayTime < now) {
+        state.nextPlayTime = now + MIN_LATENCY_SECONDS;
+    }
+
     const source = this.context.createBufferSource();
     source.buffer = buffer;
     source.connect(state.gain);
+    state.sources.add(source);
+
+    source.onended = () => {
+        state.sources.delete(source);
+        source.disconnect();
+    };
+
     source.start(state.nextPlayTime);
     state.nextPlayTime += buffer.duration;
+  }
+
+  private flushStream(state: StreamState): void {
+    for (const source of state.sources) {
+        try {
+            source.stop();
+            source.disconnect();
+        } catch {
+            // Source already stopped.
+        }
+    }
+    state.sources.clear();
+    state.nextPlayTime = 0;
   }
 }
 
