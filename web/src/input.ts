@@ -53,16 +53,16 @@ export class InputController {
 
   private readonly onPointerDown = (event: PointerEvent): void => {
     event.preventDefault();
-    if (this.pointers.size >= MAX_CONTACTS) return;
+    if (this.pointers.size >= MAX_CONTACTS || this.pointers.has(event.pointerId)) return;
     this.surface.focus({ preventScroll: true });
     this.surface.setPointerCapture(event.pointerId);
     this.pointers.set(event.pointerId, {
-      slot: this.nextSlot(),
-      x: this.normalizeX(event.clientX),
-      y: this.normalizeY(event.clientY),
-      down: true,
+        slot: this.nextSlot(),
+        x: this.normalizeX(event.clientX),
+        y: this.normalizeY(event.clientY),
+        down: true,
     });
-    this.scheduleFlush();
+    this.flushNow();
   };
 
   private readonly onPointerMove = (event: PointerEvent): void => {
@@ -78,8 +78,11 @@ export class InputController {
     const pointer = this.pointers.get(event.pointerId);
     if (!pointer) return;
     event.preventDefault();
+    pointer.x = this.normalizeX(event.clientX);
+    pointer.y = this.normalizeY(event.clientY);
+    pointer.down = false;
+    this.flushNow();
     this.pointers.delete(event.pointerId);
-    this.scheduleFlush();
   };
 
   private readonly onKeyDown = (event: KeyboardEvent): void => {
@@ -98,10 +101,10 @@ export class InputController {
         knob({ y: KNOB_FLICK });
         break;
       case 'ArrowLeft':
-        knob({ x: -KNOB_FLICK });
+        knob({ wheel: -1 });
         break;
       case 'ArrowRight':
-        knob({ x: KNOB_FLICK });
+        knob({ wheel: 1 });
         break;
       case 'Enter':
         knob({ select: true });
@@ -146,17 +149,29 @@ export class InputController {
     return 0;
   }
 
+  private flushNow(): void {
+    if (this.pendingFlush !== 0) {
+      window.cancelAnimationFrame(this.pendingFlush);
+      this.pendingFlush = 0;
+    }
+
+    const contacts: TouchContact[] = Array.from(this.pointers.values())
+        .sort((a, b) => a.slot - b.slot)
+        .map((pointer) => ({
+            id: pointer.slot,
+            x: pointer.x,
+            y: pointer.y,
+            down: pointer.down,
+        }));
+
+    this.send({ type: 'touch', contacts });
+  }
+
   private scheduleFlush(): void {
     if (this.pendingFlush !== 0) return;
     this.pendingFlush = window.requestAnimationFrame(() => {
-      this.pendingFlush = 0;
-      const contacts: TouchContact[] = Array.from(this.pointers.values()).map((pointer) => ({
-        id: pointer.slot,
-        x: pointer.x,
-        y: pointer.y,
-        down: pointer.down,
-      }));
-      this.send({ type: 'touch', contacts });
+        this.pendingFlush = 0;
+        this.flushNow();
     });
   }
 
