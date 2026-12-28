@@ -128,7 +128,7 @@ export class VideoPlayer {
       decoder,
       usesDescription,
       timestampUs: 0,
-      frameIntervalUs: Math.round(1_000_000 / 60),
+      frameIntervalUs: Math.round(1_000_000 / (message.streamType === 111 ? 30 : 60)),
       width: message.width,
       height: message.height,
     };

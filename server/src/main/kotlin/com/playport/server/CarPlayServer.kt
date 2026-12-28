@@ -55,10 +55,9 @@ class CarPlayServer(val config: ServerConfig, private val configStore: ConfigSto
         config.hevc,
     )
     // cluster display config
+    private val clusterResolution = System.getenv("CLUSTER_RESOLUTION")?.toIntOrNull() ?: 1080
     val clusterDisplay = CarPlayClusterDisplay.config(
-        widthPixels = 1024,
-        heightPixels = 1024,
-        scalePercent = 100,
+        widthPixels = clusterResolution, heightPixels = clusterResolution, scalePercent = 100,
         content = CarPlayClusterDisplay.Content.MAP,
     )
 

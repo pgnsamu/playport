@@ -53,7 +53,7 @@ object CarPlayClusterDisplay {
     const val STREAM_SCALE_PERCENT = 83
     val scalePresets = listOf(100, STREAM_SCALE_PERCENT, 67)
 
-    private const val WIDTH_PHYSICAL_MM = 292 // a 12.3-inch 8:3 cluster panel; Apple Maps ignores it here
+    private const val WIDTH_PHYSICAL_MM = 127 // a 12.3-inch 8:3 cluster panel; Apple Maps ignores it here
     private const val FPS = 30
 
     fun config(
