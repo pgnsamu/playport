@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="it">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>PlayPort · Confronto 111</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#0d1116;color:#edf2f6;font:16px/1.5 system-ui,sans-serif}
+main{width:min(970px,96vw);margin:2rem auto}
+h1{font-size:clamp(22px,3vw,34px);font-weight:550;letter-spacing:-.03em}
+header,fieldset{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px}
+select,button{padding:.55rem .85rem;color:inherit;background:#182430;border:1px solid #485c6b;border-radius:.5rem;font:inherit}
+fieldset{border:0;padding:0}
+input{width:100%;accent-color:#58e6d3}
+figure{margin:1rem 0;background:#000;position:relative;overflow:hidden}
+canvas{display:block;width:100%;height:auto;cursor:crosshair;touch-action:none}
+output,p{color:#c3d5e0;font-size:14px}
+label{display:flex;align-items:center;gap:.5em}
+</style>
+<main>
+<header><h1>Confronto dello stesso fotogramma 111</h1><output></output></header>
+<fieldset>
+<label>Sinistra <select id="a"></select></label>
+<label>Zoom <select id="z"><option value="1">Intero</option><option value="2">2×</option><option value="4" selected>4×</option><option value="8">8×</option></select></label>
+<label>Destra <select id="b"></select></label>
+</fieldset>
+<figure><canvas width="1080" height="1080"></canvas></figure>
+<label>Divisione <input type="range" min="0" max="100" value="50"></label>
+<p>Trascina per spostare il dettaglio. Con lo zoom, i pixel sono ingranditi a blocchi per rendere leggibili i singoli campioni.</p>
+</main>
+<script>
+const [left,zoom,right] = document.querySelectorAll('select');
+const canvas = document.querySelector('canvas'), ctx = canvas.getContext('2d');
+const split = document.querySelector('input'), state = document.querySelector('output');
+const sources = [['FFmpeg','match.png'],['Canvas','canvas.png'],['Chromium','chromium.png']];
+let x=.5, y=.5;
+const images=sources.map(([name,file],index)=>{
+  for (const select of [left,right]) select.add(new Option(name,index));
+  const img = new Image();
+  img.onload=()=>draw();
+  img.src=file;
+  return img;
+});
+right.value=1;
+function draw(){
+  if(images.some(img=>!img.naturalWidth)) return;
+  const n=images[1].naturalWidth, w=+zoom.value;
+  canvas.width=canvas.height=n;
+  const cx=Math.max(.5/w,Math.min(1-.5/w,x));
+  const cy=Math.max(.5/w,Math.min(1-.5/w,y));
+  ctx.imageSmoothingEnabled=false;
+  const edge=n*split.value/100;
+  for(const [select,begin,end] of [[left,0,edge],[right,edge,n]]){
+    const img=images[select.value],side=Math.min(img.width,img.height);
+    ctx.save();
+    ctx.beginPath();ctx.rect(begin,0,end-begin,n);ctx.clip();
+    ctx.drawImage(img,(img.width-side)/2+(cx-.5/w)*side,(img.height-side)/2+(cy-.5/w)*side,side/w,side/w,0,0,n,n);
+    ctx.restore();
+  }
+  ctx.fillStyle='#22eed7';
+  ctx.fillRect(Math.floor(edge),0,1,n);
+  state.textContent=n+' × '+n+' px';
+}
+for(const el of [left,right,zoom,split]) el.addEventListener('input',draw);
+canvas.onpointerdown=e=>canvas.setPointerCapture(e.pointerId);
+canvas.onpointermove=e=>{
+  if(!canvas.hasPointerCapture(e.pointerId))return;
+  x=Math.max(0,Math.min(1,x-e.movementX/canvas.clientWidth/zoom.value));
+  y=Math.max(0,Math.min(1,y-e.movementY/canvas.clientHeight/zoom.value));
+  draw();
+};
+</script>
+</html>
