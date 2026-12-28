@@ -88,7 +88,8 @@ export type ClientMessage =
   | { type: 'night'; night: boolean }
   | { type: 'telephony'; telephony: number }
   | { type: 'keyframe' }
-  | { type: 'ping' };
+  | { type: 'ping' }
+  | { type: 'cluster'; clusterShown: boolean };
 
 export interface ServerMessage {
   type: string;

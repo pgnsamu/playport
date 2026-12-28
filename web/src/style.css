@@ -315,3 +315,192 @@ fieldset { border: 0; padding: 0; margin: 0; min-width: 0; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }
 }
+
+
+
+
+/* Virtual rotary controller */
+
+#virtual-knob {
+    position: fixed;
+    right: 24px;
+    bottom: 24px;
+    width: 280px;
+    padding: 14px;
+    z-index: 9999;
+    background: #17191e;
+    color: #e8eaf0;
+    border: 1px solid #383c45;
+    border-radius: 18px;
+    box-shadow: 0 12px 40px #0008;
+    font-family: system-ui, sans-serif;
+    user-select: none;
+}
+
+#virtual-knob .vk-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-size: 13px;
+    font-weight: 600;
+}
+
+#virtual-knob button {
+    background: #292d35;
+    color: #e8eaf0;
+    border: 1px solid #444953;
+    border-radius: 8px;
+    cursor: pointer;
+}
+
+#virtual-knob button:hover { background: #3a404c; }
+#virtual-knob button:active { background: #477bb9; }
+#virtual-knob.collapsed .vk-body { display: none; }
+
+.vk-settings {
+    display: flex;
+    justify-content: space-between;
+    gap: 12px;
+    margin-top: 16px;
+    font-size: 12px;
+}
+
+.vk-settings input {
+    width: 58px;
+    padding: 5px;
+    background: #101216;
+    color: white;
+    border: 1px solid #444953;
+    border-radius: 5px;
+}
+
+.vk-controller {
+    position: relative;
+    width: 240px;
+    height: 240px;
+    margin: 10px auto;
+}
+
+.vk-dial {
+    position: absolute;
+    inset: 44px;
+    border-radius: 50%;
+    background: #101216;
+    border: 2px solid #555b65;
+}
+
+.vk-rotor {
+    position: absolute;
+    inset: 5px;
+    border-radius: 50%;
+    background: repeating-conic-gradient(#555b65 0deg 3deg, #24272e 3deg 12deg);
+    transition: transform 100ms ease-out;
+}
+
+.vk-center {
+    position: absolute;
+    inset: 18px;
+    border-radius: 50% !important;
+    background: radial-gradient(circle at 35% 25%, #414650, #17191e) !important;
+    font-size: 20px;
+    font-weight: 600;
+}
+
+.vk-direction {
+    position: absolute;
+    width: 42px;
+    height: 42px;
+}
+
+.vk-up    { top: 0; left: 99px; }
+.vk-down  { bottom: 0; left: 99px; }
+.vk-left  { left: 0; top: 99px; }
+.vk-right { right: 0; top: 99px; }
+
+.vk-row {
+    display: flex;
+    gap: 8px;
+    margin-top: 8px;
+}
+
+.vk-row button {
+    flex: 1;
+    padding: 10px;
+}
+
+#vk-status {
+    margin-top: 14px;
+    color: #9da5b3;
+    font-family: monospace;
+    font-size: 11px;
+    text-align: center;
+}
+
+
+/* Instrument cluster */
+
+#cluster-panel {
+    position: fixed;
+    left: 24px;
+    bottom: 24px;
+    width: min(720px, calc(100vw - 48px));
+    padding: 14px;
+    z-index: 9998;
+    background: #17191e;
+    color: #e8eaf0;
+    border: 1px solid #383c45;
+    border-radius: 16px;
+    box-shadow: 0 12px 40px #0008;
+}
+
+.cluster-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin-bottom: 12px;
+    font-size: 13px;
+}
+
+#cluster-status {
+    color: #9da5b3;
+    font-family: monospace;
+    font-size: 11px;
+}
+
+#cluster-screen {
+    display: block;
+    width: 100%;
+    height: auto;
+    aspect-ratio: 8 / 3;
+    background: #000;
+    border-radius: 8px;
+}
+
+.cluster-controls {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-top: 12px;
+}
+
+.cluster-controls button {
+    flex: 1;
+    padding: 10px;
+    background: #292d35;
+    color: #e8eaf0;
+    border: 1px solid #444953;
+    border-radius: 8px;
+    cursor: pointer;
+}
+
+.cluster-controls button:hover {
+    background: #3a404c;
+}
+
+#cluster-panel.collapsed {
+    width: 320px;
+}
+
+#cluster-panel.collapsed #cluster-screen {
+    display: none;
+}

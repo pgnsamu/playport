@@ -28,6 +28,7 @@ import java.nio.file.Path
 import java.util.Properties
 import java.util.concurrent.atomic.AtomicBoolean
 import org.slf4j.LoggerFactory
+import com.shilapi.xcertplay.airplay.CarPlayClusterDisplay
 
 /**
  * The desktop CarPlay receiver: RTSP listener, mDNS advertisement, media bridge to browsers and
@@ -38,6 +39,12 @@ class CarPlayServer(val config: ServerConfig, private val configStore: ConfigSto
 
     val identity = AirPlayIdentityStore.loadOrCreate(config.stateDir)
     val deviceId: String = AirPlayIdentityStore.deviceId(identity)
+    // Use one adapter identity for Bluetooth bootstrap and AirPlay /info.
+    val hostBluetoothMac: String by lazy {
+        if (config.wireless) {
+            BluetoothBridge.resolvePath(config.bluetoothBridge)?.let(BluetoothBridge::localAddress) ?: deviceId
+        } else deviceId
+    }
     val bindAddress: InetAddress = Networks.resolve(config.bindAddress)
 
     val display = DisplayState(
@@ -47,7 +54,15 @@ class CarPlayServer(val config: ServerConfig, private val configStore: ConfigSto
         config.uiScale,
         config.hevc,
     )
-    val hub = WebHub(config, display)
+    // cluster display config
+    val clusterDisplay = CarPlayClusterDisplay.config(
+        widthPixels = 1024,
+        heightPixels = 1024,
+        scalePercent = 100,
+        content = CarPlayClusterDisplay.Content.MAP,
+    )
+
+    val hub = WebHub(config, display, cluster = clusterDisplay)
     val bridge = WebBridge(hub)
     val media = CarPlayMediaEngine(bridge, microphoneEnabled = true, audioCaptureDirectory = null)
 
@@ -65,7 +80,7 @@ class CarPlayServer(val config: ServerConfig, private val configStore: ConfigSto
         get() = AirPlayConfig(
             deviceName = config.deviceName,
             deviceId = deviceId,
-            btMac = deviceId,
+            btMac = hostBluetoothMac,
             sourceVersion = config.sourceVersion,
             main = com.shilapi.xcertplay.airplay.CarPlayUiScale.apply(
                 AirPlayDisplayConfig(
@@ -75,6 +90,7 @@ class CarPlayServer(val config: ServerConfig, private val configStore: ConfigSto
                 ),
                 display.uiScale,
             ),
+            cluster = clusterDisplay,
             rightHandDrive = config.rightHandDrive,
             port = config.airPlayPort,
             entertainmentSampleRate = 48_000,
@@ -183,6 +199,10 @@ class CarPlayServer(val config: ServerConfig, private val configStore: ConfigSto
         val session = activeSession ?: return
         try {
             when (message.type) {
+                "cluster" -> message.clusterShown?.let { shown ->
+                    val sent = session.setClusterUiShown(shown)
+                    log.info("Cluster UI shown={} commandSent={} stream={}", shown, sent, session.clusterStream)
+                }
                 "touch" -> session.sendTouch(
                     message.contacts.map { AirPlayContact(it.id, it.x, it.y, it.down) },
                 )

@@ -60,6 +60,38 @@ let latencySampleMs = 0;
 let streamWidth = 0;
 let streamHeight = 0;
 
+// --- Instrument cluster ---
+
+const clusterPanel = document.createElement('div');
+clusterPanel.id = 'cluster-panel';
+clusterPanel.innerHTML = `
+    <div class="cluster-header">
+        <strong>Instrument Cluster</strong>
+        <span id="cluster-status">Waiting for stream 111</span>
+    </div>
+    <canvas id="cluster-screen" width="1920" height="720"></canvas>
+    <div class="cluster-controls">
+        <button id="cluster-show">Show Cluster</button>
+        <button id="cluster-hide">Hide Cluster</button>
+        <button id="cluster-keyframe">Keyframe</button>
+        <button id="cluster-collapse">Collapse</button>
+    </div>
+`;
+
+document.body.appendChild(clusterPanel);
+
+const clusterCanvas = requiredElement<HTMLCanvasElement>('cluster-screen');
+const clusterStatus = requiredElement<HTMLSpanElement>('cluster-status');
+
+const clusterVideo = new VideoPlayer(
+    clusterCanvas,
+    (message) => { if (message) clusterStatus.textContent = message; },
+    () => { clusterStatus.textContent = `LIVE · ${clusterCanvas.width} × ${clusterCanvas.height}`; },
+    () => connection.send({ type: 'keyframe' }),
+    (width, height) => { clusterStatus.textContent = `${width} × ${height}`; },
+);
+
+
 const video = new VideoPlayer(
   canvas,
   (message) => showError(message),
@@ -99,13 +131,21 @@ const connection = new Connection(token, {
   onWire: (message: WireMessage) => {
     switch (message.kind) {
       case 'video-config':
-        video.configure(message);
-        break;
+          if (message.streamType === 111) {
+              clusterVideo.configure(message);
+          } else if (message.streamType === 110) {
+              video.configure(message);
+          }
+          break;
       case 'video-frame':
-        framesReceived += 1;
-        lastFrameArrival = performance.now();
-        video.pushFrame(message);
-        break;
+          if (message.streamType === 111) {
+              clusterVideo.pushFrame(message);
+          } else if (message.streamType === 110) {
+              framesReceived += 1;
+              lastFrameArrival = performance.now();
+              video.pushFrame(message);
+          }
+          break;
       case 'audio-config':
         audio.handleConfig(message);
         break;
@@ -116,7 +156,12 @@ const connection = new Connection(token, {
         audio.stopStream(message.streamType);
         break;
       case 'screen-active':
-        break;
+          if (message.streamType === 111 && !message.active) {
+              clusterVideo.close();
+              clusterCanvas.getContext('2d')?.clearRect(0, 0, clusterCanvas.width, clusterCanvas.height);
+              clusterStatus.textContent = 'Cluster inactive';
+          }
+          break;
     }
   },
   onServer: (message: ServerMessage) => applyServerState(message),
@@ -135,6 +180,9 @@ function resetSession(): void {
   canvas.inert = true;
   for (const button of document.querySelectorAll<HTMLButtonElement>('[data-remote]')) button.disabled = true;
   video.close();
+  clusterVideo.close();
+  clusterCanvas.getContext('2d')?.clearRect(0, 0, clusterCanvas.width, clusterCanvas.height);
+  clusterStatus.textContent = 'Waiting for stream 111';
   audio.stopAll();
   void microphone.stop();
   micStatus.textContent = '';
@@ -639,3 +687,130 @@ for (const [panel, trigger] of [[displayPanel, 'btn-display'], [audioPanel, 'btn
 if (!('mediaDevices' in navigator)) {
   micStatus.textContent = '';
 }
+
+
+
+// --- Virtual rotary controller ---
+
+const knobPanel = document.createElement('div');
+knobPanel.id = 'virtual-knob';
+
+knobPanel.innerHTML = `
+    <div class="vk-header">
+        <span>Virtual Controller</span>
+        <button id="vk-collapse" type="button">−</button>
+    </div>
+
+    <div class="vk-body">
+        <div class="vk-settings">
+            <label>Axis <input id="vk-axis" type="number" min="1" max="127" value="127"></label>
+            <label>Step <input id="vk-step" type="number" min="1" max="127" value="1"></label>
+        </div>
+
+        <div class="vk-controller">
+            <button class="vk-direction vk-up" data-knob="up">▲</button>
+            <button class="vk-direction vk-left" data-knob="left">◀</button>
+            <button class="vk-direction vk-right" data-knob="right">▶</button>
+            <button class="vk-direction vk-down" data-knob="down">▼</button>
+
+            <div class="vk-dial" id="vk-dial">
+                <div class="vk-rotor" id="vk-rotor"></div>
+                <button class="vk-center" data-knob="select">OK</button>
+            </div>
+        </div>
+
+        <div class="vk-row">
+            <button data-knob="ccw">↶ Rotate</button>
+            <button data-knob="cw">Rotate ↷</button>
+        </div>
+
+        <div class="vk-row">
+            <button data-knob="back">Back</button>
+            <button data-knob="home">Home</button>
+        </div>
+
+        <div id="vk-status">Ready</div>
+    </div>
+`;
+
+document.body.appendChild(knobPanel);
+
+type VirtualKnobState = {
+    select: boolean;
+    home: boolean;
+    back: boolean;
+    x: number;
+    y: number;
+    wheel: number;
+};
+
+let knobRotation = 0;
+
+const vkStatus = requiredElement<HTMLDivElement>('vk-status');
+const vkRotor = requiredElement<HTMLDivElement>('vk-rotor');
+const vkDial = requiredElement<HTMLDivElement>('vk-dial');
+
+function knobValue(id: string): number {
+    return Math.max(1, Math.min(127, Math.round(Number(requiredElement<HTMLInputElement>(id).value) || 1)));
+}
+
+function sendVirtualKnob(overrides: Partial<VirtualKnobState>): void {
+    const knob: VirtualKnobState = {
+        select: false, home: false, back: false, x: 0, y: 0, wheel: 0,
+        ...overrides,
+    };
+
+    if (!sessionActive) {
+        vkStatus.textContent = 'CarPlay disconnected';
+        return;
+    }
+
+    connection.send({ type: 'knob', knob });
+    vkStatus.textContent = `X: ${knob.x} · Y: ${knob.y} · W: ${knob.wheel}`;
+
+    if (knob.wheel !== 0) {
+        knobRotation += knob.wheel * 15;
+        vkRotor.style.transform = `rotate(${knobRotation}deg)`;
+    }
+}
+
+knobPanel.querySelectorAll<HTMLButtonElement>('[data-knob]').forEach((button) => {
+    button.addEventListener('click', () => {
+        const axis = knobValue('vk-axis');
+        const step = knobValue('vk-step');
+
+        switch (button.dataset.knob) {
+            case 'up': sendVirtualKnob({ y: -axis }); break;
+            case 'down': sendVirtualKnob({ y: axis }); break;
+            case 'left': sendVirtualKnob({ x: -axis }); break;
+            case 'right': sendVirtualKnob({ x: axis }); break;
+            case 'cw': sendVirtualKnob({ wheel: step }); break;
+            case 'ccw': sendVirtualKnob({ wheel: -step }); break;
+            case 'select': sendVirtualKnob({ select: true }); break;
+            case 'home': sendVirtualKnob({ home: true }); break;
+            case 'back': sendVirtualKnob({ back: true }); break;
+        }
+    });
+});
+
+vkDial.addEventListener('wheel', (event) => {
+    event.preventDefault();
+    if (event.deltaY !== 0) sendVirtualKnob({ wheel: Math.sign(event.deltaY) * knobValue('vk-step') });
+}, { passive: false });
+
+requiredElement<HTMLButtonElement>('vk-collapse').addEventListener('click', () => {
+    const collapsed = knobPanel.classList.toggle('collapsed');
+    requiredElement<HTMLButtonElement>('vk-collapse').textContent = collapsed ? '+' : '−';
+});
+
+
+// --- Instrument cluster controls ---
+
+clickButton('cluster-show', () => connection.send({ type: 'cluster', clusterShown: true }));
+clickButton('cluster-hide', () => connection.send({ type: 'cluster', clusterShown: false }));
+clickButton('cluster-keyframe', () => connection.send({ type: 'keyframe' }));
+
+clickButton('cluster-collapse', () => {
+    const collapsed = clusterPanel.classList.toggle('collapsed');
+    requiredElement<HTMLButtonElement>('cluster-collapse').textContent = collapsed ? 'Expand' : 'Collapse';
+});

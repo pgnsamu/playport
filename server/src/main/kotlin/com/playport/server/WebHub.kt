@@ -27,6 +27,7 @@ import java.nio.file.Files
 import java.nio.file.Path
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicLong
+import com.shilapi.xcertplay.airplay.AirPlayDisplayConfig
 
 @Serializable
 data class TouchContactMessage(val id: Int, val x: Double, val y: Double, val down: Boolean)
@@ -49,6 +50,7 @@ data class ClientMessage(
     val knob: KnobMessage? = null,
     val night: Boolean? = null,
     val telephony: Int? = null,
+    val clusterShown: Boolean? = null,
 )
 
 @Serializable
@@ -88,6 +90,7 @@ private class WsClient(
 class WebHub(
     private val config: ServerConfig,
     private val display: DisplayState,
+    private val cluster: AirPlayDisplayConfig? = null,
     private val scope: CoroutineScope = CoroutineScope(Dispatchers.Default),
 ) {
     private val json = Json { ignoreUnknownKeys = true }
@@ -135,6 +138,14 @@ class WebHub(
 
     fun videoCodec(type: Int): VideoCodec? = codecsByStream[type]
 
+    private fun videoDimensions(type: Int): Pair<Int, Int> {
+        return if (type == 111 && cluster != null) {
+            cluster.widthPixels to cluster.heightPixels
+        } else {
+            display.width to display.height
+        }
+    }
+
     fun setSessionState(active: Boolean, name: String?) {
         sessionActive = active
         phoneName = name
@@ -152,7 +163,8 @@ class WebHub(
     fun broadcastVideoConfig(type: Int, codecData: ByteArray) {
         val codec = codecsByStream[type] ?: VideoCodec.H264
         configByStream[type] = codec to codecData
-        val frame = Wire.videoConfig(type, codec, display.width, display.height, codecData)
+        val (width, height) = videoDimensions(type)
+        val frame = Wire.videoConfig(type, codec, width, height, codecData)
         broadcastBinary(frame)
     }
 
@@ -295,8 +307,9 @@ class WebHub(
                     )
                     // Replay codec/audio setup so a viewer that joins late can decode.
                     configByStream.forEach { (type, value) ->
+                        val (width, height) = videoDimensions(type)
                         client.channel.trySend(
-                            Frame.Binary(true, Wire.videoConfig(type, value.first, display.width, display.height, value.second)),
+                            Frame.Binary(true, Wire.videoConfig(type, value.first, width, height, value.second)),
                         )
                     }
                     audioFormatByStream.forEach { (type, format) ->
