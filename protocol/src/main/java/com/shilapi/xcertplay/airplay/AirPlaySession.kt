@@ -375,6 +375,12 @@ class AirPlaySession(
             }
             path.endsWith("/info") -> {
                 val info = AirPlayInfoPlist.build(config)
+                
+                Log.i(TAG, "CarPlay audio disabled=${config.disableAudioOutput}, sampleRate=${config.entertainmentSampleRate}")
+                Log.i(TAG, "CarPlay advertised features=${info["features"]}")
+                Log.i(TAG, "CarPlay advertised modes=${info["modes"]}")
+                Log.i(TAG, "CarPlay advertised audio formats=${info["audioFormats"]}")
+
                 if (request.body.isNotEmpty()) {
                     val requestInfo = try {
                         BplistCodec.decode(request.body).toString()
@@ -538,6 +544,12 @@ class AirPlaySession(
         val type = string(body["type"])
         val params = asMap(body["params"]) ?: emptyMap()
         debugLog("airplay command type=$type keys=${params.keys.sorted()}")
+
+        if (type == "modesChanged") {
+            Log.i(TAG, "CarPlay modesChanged resources=${params["resources"]}")
+            Log.i(TAG, "CarPlay modesChanged appStates=${params["appStates"]}")
+        }
+
         if (type == "requestUI") listener.onHostUiRequested(this)
         listener.onCommand(this, type, params)
         return RtspMessage.Response(status = 200)
