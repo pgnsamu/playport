@@ -8,6 +8,7 @@ import java.util.concurrent.atomic.AtomicBoolean
 
 /** Forwards decrypted CarPlay media to the browser hub without decoding it server-side. */
 class WebBridge(private val hub: WebHub) : MediaSink {
+    @Volatile internal var tap: ClusterTap? = null
     private val recoveryHandlers = java.util.concurrent.ConcurrentHashMap<Int, () -> Unit>()
     private val diagnosticHandlers = java.util.concurrent.ConcurrentHashMap<Int, (String) -> Unit>()
     private val firstFrameReported = AtomicBoolean(false)
@@ -17,12 +18,15 @@ class WebBridge(private val hub: WebHub) : MediaSink {
     }
 
     override fun onVideoConfig(type: Int, codecData: ByteArray) {
+        if (type == 111) tap?.configure(hub.videoCodec(type) ?: VideoCodec.H264, codecData)
         hub.broadcastVideoConfig(type, codecData)
     }
 
     override fun onVideoFrame(type: Int, naluBytes: ByteArray) {
         val codec = hub.videoCodec(type) ?: VideoCodec.H264
-        hub.broadcastVideoFrame(type, Wire.isKeyFrame(naluBytes, codec), naluBytes)
+        val keyframe = Wire.isKeyFrame(naluBytes, codec)
+        if (type == 111) tap?.offer(keyframe, naluBytes)
+        hub.broadcastVideoFrame(type, keyframe, naluBytes)
         if (firstFrameReported.compareAndSet(false, true)) {
             diagnosticHandlers[type]?.invoke("first frame rendered")
         }
@@ -37,6 +41,7 @@ class WebBridge(private val hub: WebHub) : MediaSink {
     }
 
     override fun onScreenStreamActive(type: Int, active: Boolean) {
+        if (type == 111 && !active) tap?.reset()
         hub.broadcastScreenActive(type, active)
     }
 

@@ -19,6 +19,7 @@ export class Connection {
   constructor(
     private readonly token: string,
     private readonly handlers: ConnectionHandlers,
+    private readonly clusterOnly = false,
   ) {}
 
   connect(): void {
@@ -30,7 +31,7 @@ export class Connection {
     this.handlers.onState('connecting');
     const scheme = location.protocol === 'https:' ? 'wss' : 'ws';
     const url = `${scheme}://${location.host}/ws?token=${encodeURIComponent(this.token)}`;
-    const socket = new WebSocket(url);
+    const socket = new WebSocket(this.clusterOnly ? url + '&clusterOnly=1' : url);
     socket.binaryType = 'arraybuffer';
     this.socket = socket;
 

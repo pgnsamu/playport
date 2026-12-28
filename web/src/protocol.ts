@@ -87,7 +87,7 @@ export type ClientMessage =
   | { type: 'siri' }
   | { type: 'night'; night: boolean }
   | { type: 'telephony'; telephony: number }
-  | { type: 'keyframe' }
+  | { type: 'keyframe'; streamType?: 110 | 111 }
   | { type: 'ping' }
   | { type: 'cluster'; clusterShown: boolean };
 

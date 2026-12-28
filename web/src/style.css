@@ -471,7 +471,7 @@ fieldset { border: 0; padding: 0; margin: 0; min-width: 0; }
     display: block;
     width: 100%;
     height: auto;
-    aspect-ratio: 3 / 3;
+    object-fit: contain;
     background: #000;
     border-radius: 8px;
 }
@@ -503,4 +503,25 @@ fieldset { border: 0; padding: 0; margin: 0; min-width: 0; }
 
 #cluster-panel.collapsed #cluster-screen {
     display: none;
+}
+/* The mask belongs to the square viewport, independent of the video bitmap. */
+body#cluster-only { margin: 0; min-height: 0; overflow: hidden; background: black; }
+#cluster-only > div {
+  position: fixed;
+  inset: 0;
+  margin: auto;
+  width: 100vmin;
+  height: 100vmin;
+  clip-path: circle(50%);
+}
+#cluster-only canvas { display: block; width: 100%; height: 100%; object-fit: contain; }
+#cluster-only output {
+  position: fixed;
+  top: 1em;
+  left: 1em;
+  white-space: pre;
+  background: #000c;
+  color: white;
+  padding: .6em;
+  font: clamp(10px, 1.4vmin, 18px)/1.5 monospace;
 }

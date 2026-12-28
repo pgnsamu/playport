@@ -28,8 +28,8 @@ class CarPlayClusterDisplayTest {
         assertEquals(0, alt["features"])
         assertEquals(0, alt["primaryInputDevice"])
         assertEquals("maps:/car/instrumentcluster/map", alt["initialURL"])
-        assertEquals(292, alt["widthPhysical"])
-        assertEquals(110, alt["heightPhysical"])
+        assertEquals(127, alt["widthPhysical"])
+        assertEquals(48, alt["heightPhysical"])
 
         val view = (alt["viewAreas"] as List<*>).single() as Map<*, *>
         assertEquals(1600, view["widthPixels"])

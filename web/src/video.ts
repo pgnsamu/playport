@@ -30,7 +30,7 @@ export class VideoPlayer {
   constructor(
     private readonly canvas: HTMLCanvasElement,
     private readonly onError: (message: string) => void,
-    private readonly onFrame: () => void,
+    private readonly onFrame: (frame: VideoFrame, drawStart: number) => void,
     private readonly onRequestKeyframe: () => void,
     private readonly onResolutionChange: (width: number, height: number) => void = () => {},
   ) {}
@@ -132,6 +132,7 @@ export class VideoPlayer {
       width: message.width,
       height: message.height,
     };
+    this.lastFrameSize = { width: message.width, height: message.height };
     this.resizeCanvas(message.width, message.height);
     this.onResolutionChange(message.width, message.height);
     this.framesRendered = 0;
@@ -139,18 +140,20 @@ export class VideoPlayer {
     this.onError('');
   }
 
-  pushFrame(message: VideoFrameMessage): void {
+  pushFrame(message: VideoFrameMessage, timestamp?: number): void {
     const state = this.state;
     if (!state) return;
     this.lastArrivalAt = performance.now();
     const data = state.usesDescription ? annexBToAvcc(message.data) : message.data;
     if (data.length === 0) return;
-    state.timestampUs += state.frameIntervalUs;
+    state.timestampUs = message.streamType === 111
+      ? Math.max(state.timestampUs + 1, Math.round(this.lastArrivalAt * 1000))
+      : state.timestampUs + state.frameIntervalUs;
     try {
       state.decoder.decode(
         new EncodedVideoChunk({
           type: message.keyframe ? 'key' : 'delta',
-          timestamp: state.timestampUs,
+          timestamp: timestamp ?? state.timestampUs,
           data,
         }),
       );
@@ -230,8 +233,9 @@ export class VideoPlayer {
       this.resizeCanvas(frame.displayWidth, frame.displayHeight);
       this.onResolutionChange(frame.displayWidth, frame.displayHeight);
     }
+    const drawStart = performance.now();
     context.drawImage(frame, 0, 0, this.canvas.width, this.canvas.height);
-    this.onFrame();
+    this.onFrame(frame, drawStart);
   }
 
   private resizeCanvas(width: number, height: number): void {

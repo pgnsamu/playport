@@ -28,7 +28,6 @@ import java.nio.file.Path
 import java.util.Properties
 import java.util.concurrent.atomic.AtomicBoolean
 import org.slf4j.LoggerFactory
-import com.shilapi.xcertplay.airplay.CarPlayClusterDisplay
 
 /**
  * The desktop CarPlay receiver: RTSP listener, mDNS advertisement, media bridge to browsers and
@@ -54,12 +53,8 @@ class CarPlayServer(val config: ServerConfig, private val configStore: ConfigSto
         config.uiScale,
         config.hevc,
     )
-    // cluster display config
-    private val clusterResolution = System.getenv("CLUSTER_RESOLUTION")?.toIntOrNull() ?: 1080
-    val clusterDisplay = CarPlayClusterDisplay.config(
-        widthPixels = clusterResolution, heightPixels = clusterResolution, scalePercent = 100,
-        content = CarPlayClusterDisplay.Content.MAP,
-    )
+    private val clusterSettings = ClusterSettings()
+    val clusterDisplay = clusterSettings.display()
 
     val hub = WebHub(config, display, cluster = clusterDisplay)
     val bridge = WebBridge(hub)
@@ -93,7 +88,7 @@ class CarPlayServer(val config: ServerConfig, private val configStore: ConfigSto
             rightHandDrive = config.rightHandDrive,
             port = config.airPlayPort,
             entertainmentSampleRate = 48_000,
-            hevc = display.hevc,
+            hevc = clusterSettings.codec?.let { it == "H265" } ?: display.hevc,
             microphone = true,
             manufacturer = config.manufacturer,
             model = config.model,
@@ -136,6 +131,9 @@ class CarPlayServer(val config: ServerConfig, private val configStore: ConfigSto
         hub.inputHandler = ::routeInput
         hub.onApplyDisplay = ::applyDisplay
         hub.onMicrophoneData = { opus, payload -> bridge.sendMicrophonePayload(payload, opus) }
+        System.getenv("CLUSTER_LAB")?.let { dir ->
+            bridge.tap = ClusterTap(Path.of(dir)) { bridge.requestKeyFrame(111) }
+        }
         startSupervisor()
         hub.onViewerJoined = { streamType ->
             if (bridge.hasRecoveryHandler) {
@@ -352,6 +350,7 @@ class CarPlayServer(val config: ServerConfig, private val configStore: ConfigSto
 
     override fun close() {
         if (!closed.compareAndSet(false, true)) return
+        runCatching { bridge.tap?.close() }
         runCatching { wireless?.close() }
         runCatching { advertiser?.close() }
         runCatching { activeSession?.close() }

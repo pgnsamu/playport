@@ -20,3 +20,7 @@ macos/bt-bridge/bt-bridge
 *.iml
 .idea/
 .vscode/
+
+# Local cluster launcher with Wi-Fi credentials
+/avvia-cluster.sh
+/cluster/__pycache__/

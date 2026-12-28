@@ -50,6 +50,7 @@ data class ClientMessage(
     val knob: KnobMessage? = null,
     val night: Boolean? = null,
     val telephony: Int? = null,
+    val streamType: Int? = null,
     val clusterShown: Boolean? = null,
 )
 
@@ -81,9 +82,17 @@ data class ServerMessage(
 
 private class WsClient(
     val channel: Channel<Frame>,
+    val clusterOnly: Boolean,
 ) {
-    val imageReady = java.util.concurrent.atomic.AtomicBoolean(false)
-    val keyframeRequested = AtomicLong(0)
+    val imageReady = ConcurrentHashMap.newKeySet<Int>()
+    val keyframeRequested = ConcurrentHashMap<Int, AtomicLong>()
+
+    fun accepts(type: Int) = !clusterOnly || type == 111
+    fun requestStreams(requested: Int?, streams: Set<Int>): Collection<Int> = when {
+        clusterOnly -> listOf(111)
+        requested == 110 || requested == 111 -> listOf(requested)
+        else -> streams
+    }
 }
 
 /** Fan-out hub: browsers connect here and the media bridge pushes CarPlay frames to all of them. */
@@ -165,24 +174,31 @@ class WebHub(
         configByStream[type] = codec to codecData
         val (width, height) = videoDimensions(type)
         val frame = Wire.videoConfig(type, codec, width, height, codecData)
+        clients.forEach { it.imageReady.remove(type) }
         broadcastBinary(frame)
     }
 
     fun broadcastVideoFrame(type: Int, keyframe: Boolean, naluBytes: ByteArray) {
+        if (clients.none { it.accepts(type) }) return
         val frame = Wire.videoFrame(type, keyframe, naluBytes)
         for (client in clients) {
-            if (keyframe) {
-                client.imageReady.set(true)
-            } else if (!client.imageReady.get()) {
+            if (!client.accepts(type)) continue
+            if (!keyframe && type !in client.imageReady) {
                 // Every viewer starts decoding at a keyframe; drop deltas until one arrives.
                 maybeRequestKeyframe(client, type)
                 continue
             }
-            client.channel.trySend(Frame.Binary(true, frame))
+            if (client.channel.trySend(Frame.Binary(true, frame)).isFailure) {
+                client.imageReady.remove(type)
+            } else if (keyframe) client.imageReady.add(type)
         }
     }
 
     fun broadcastScreenActive(type: Int, active: Boolean) {
+        if (!active) {
+            configByStream.remove(type)
+            clients.forEach { it.imageReady.remove(type) }
+        }
         broadcastBinary(Wire.screenActive(type, active))
     }
 
@@ -202,7 +218,7 @@ class WebHub(
 
     private fun broadcastBinary(bytes: ByteArray) {
         for (client in clients) {
-            client.channel.trySend(Frame.Binary(true, bytes))
+            if (client.accepts(bytes[1].toInt() and 255)) client.channel.trySend(Frame.Binary(true, bytes))
         }
     }
 
@@ -215,8 +231,9 @@ class WebHub(
 
     private fun maybeRequestKeyframe(client: WsClient, type: Int) {
         val now = System.nanoTime()
-        val last = client.keyframeRequested.get()
-        if (now - last > KEYFRAME_REQUEST_INTERVAL_NS && client.keyframeRequested.compareAndSet(last, now)) {
+        val requested = client.keyframeRequested.computeIfAbsent(type) { AtomicLong() }
+        val last = requested.get()
+        if (now - last > KEYFRAME_REQUEST_INTERVAL_NS && requested.compareAndSet(last, now)) {
             onViewerJoined?.invoke(type)
         }
     }
@@ -276,7 +293,7 @@ class WebHub(
                     close(CloseReason(CloseReason.Codes.VIOLATED_POLICY, "invalid token"))
                     return@webSocket
                 }
-                val client = WsClient(Channel(capacity = SEND_QUEUE_CAPACITY))
+                val client = WsClient(Channel(capacity = SEND_QUEUE_CAPACITY), call.request.queryParameters["clusterOnly"] == "1")
                 clients.add(client)
                 val wsSession = this
                 val writer = launch {
@@ -307,15 +324,16 @@ class WebHub(
                     )
                     // Replay codec/audio setup so a viewer that joins late can decode.
                     configByStream.forEach { (type, value) ->
+                        if (!client.accepts(type)) return@forEach
                         val (width, height) = videoDimensions(type)
                         client.channel.trySend(
                             Frame.Binary(true, Wire.videoConfig(type, value.first, width, height, value.second)),
                         )
                     }
-                    audioFormatByStream.forEach { (type, format) ->
+                    if (!client.clusterOnly) audioFormatByStream.forEach { (type, format) ->
                         client.channel.trySend(Frame.Binary(true, Wire.audioConfig(type, format)))
                     }
-                    configByStream.keys.forEach { streamType -> onViewerJoined?.invoke(streamType) }
+                    client.requestStreams(null, configByStream.keys).forEach { onViewerJoined?.invoke(it) }
                     for (frame in incoming) {
                         if (frame is Frame.Binary) {
                             val data = frame.data
@@ -336,7 +354,7 @@ class WebHub(
                             continue
                         }
                         if (message.type == "keyframe") {
-                            configByStream.keys.forEach { streamType -> onViewerJoined?.invoke(streamType) }
+                            client.requestStreams(message.streamType, configByStream.keys).forEach { onViewerJoined?.invoke(it) }
                         } else if (message.type == "ping") {
                             client.channel.trySend(Frame.Text("""{"type":"pong"}"""))
                         } else {

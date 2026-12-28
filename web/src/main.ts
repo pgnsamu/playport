@@ -1,3 +1,4 @@
+import { resolveToken } from './token';
 import { AudioEngine } from './audio';
 import { InputController } from './input';
 import { MicrophoneUplink } from './mic';
@@ -9,18 +10,6 @@ function requiredElement<T extends HTMLElement>(id: string): T {
   const element = document.getElementById(id);
   if (!element) throw new Error(`Missing #${id} element`);
   return element as T;
-}
-
-function resolveToken(): string {
-  const url = new URL(location.href);
-  const fromUrl = url.searchParams.get('token');
-  if (fromUrl) {
-    localStorage.setItem('playport-token', fromUrl);
-    url.searchParams.delete('token');
-    history.replaceState(null, '', url.toString());
-    return fromUrl;
-  }
-  return localStorage.getItem('playport-token') ?? '';
 }
 
 const canvas = requiredElement<HTMLCanvasElement>('screen');
@@ -69,7 +58,7 @@ clusterPanel.innerHTML = `
         <strong>Instrument Cluster</strong>
         <span id="cluster-status">Waiting for stream 111</span>
     </div>
-    <canvas id="cluster-screen" width="1920" height="720"></canvas>
+    <canvas id="cluster-screen" width="1080" height="1080"></canvas>
     <div class="cluster-controls">
         <button id="cluster-show">Show Cluster</button>
         <button id="cluster-hide">Hide Cluster</button>
@@ -87,7 +76,7 @@ const clusterVideo = new VideoPlayer(
     clusterCanvas,
     (message) => { if (message) clusterStatus.textContent = message; },
     () => { clusterStatus.textContent = `LIVE · ${clusterCanvas.width} × ${clusterCanvas.height}`; },
-    () => connection.send({ type: 'keyframe' }),
+    () => connection.send({ type: 'keyframe', streamType: 111 }),
     (width, height) => { clusterStatus.textContent = `${width} × ${height}`; },
 );
 
@@ -808,7 +797,7 @@ requiredElement<HTMLButtonElement>('vk-collapse').addEventListener('click', () =
 
 clickButton('cluster-show', () => connection.send({ type: 'cluster', clusterShown: true }));
 clickButton('cluster-hide', () => connection.send({ type: 'cluster', clusterShown: false }));
-clickButton('cluster-keyframe', () => connection.send({ type: 'keyframe' }));
+clickButton('cluster-keyframe', () => connection.send({ type: 'keyframe', streamType: 111 }));
 
 clickButton('cluster-collapse', () => {
     const collapsed = clusterPanel.classList.toggle('collapsed');
